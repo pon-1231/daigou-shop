@@ -325,7 +325,10 @@
   }
 
   .oc-totals { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12.5px; }
-  .oc-note { font-size: 15px; color: var(--bad); font-weight: 600; margin-top: 6px; }
+  /* white-space:pre-wrap 是必要的：備註裡如果有空行（例如換行分段），沒有這個
+     HTML 預設會把連續的換行/空白擠成一個空格，空行看起來會變成「有個空格」
+     而不是真的空行。 */
+  .oc-note { font-size: 15px; color: var(--bad); font-weight: 600; margin-top: 6px; white-space: pre-wrap; }
   .oc-discount { font-size: 12.5px; color: var(--warn); margin-top: 6px; }
   .oc-actions { display: flex; gap: 6px; margin-top: 10px; }
 
@@ -1708,7 +1711,7 @@
             '<span class="chip ' + cls + '">淨利 NT$' + fmt(profit) + '</span>' +
           '</div>' +
           (Number(o.discount_amount) ? '<div class="oc-discount">' + (o.discount_amount > 0 ? '折價' : '加收') + ' NT$' + fmt(Math.abs(o.discount_amount)) + (o.discount_reason ? '：' + escapeHtml(o.discount_reason) : '') + '</div>' : '') +
-          (o.note ? '<div class="oc-note">' + escapeHtml(o.note) + '</div>' : '') +
+          (o.note && o.note.trim() ? '<div class="oc-note">' + escapeHtml(o.note) + '</div>' : '') +
           '<div class="oc-actions">' +
             '<button type="button" class="btn small" data-action="edit">編輯</button>' +
             '<button type="button" class="btn small" data-action="history">編輯紀錄</button>' +

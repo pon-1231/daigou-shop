@@ -48,7 +48,9 @@
     cursor: pointer; font-weight: 600; font-size: 14px;
     padding: 8px 4px; list-style: revert;
   }
-  .stock-list { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 10px; }
+  /* 清單縮排在分類字母（A/B/C...）底下，看起來才像一層一層的分類，不會跟
+     上面的字母標題擠在同一條線上分不出層次。 */
+  .stock-list { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 10px 18px; }
   .stock-row {
     display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
     background: var(--bg-elevated);
@@ -596,13 +598,19 @@
   }
 
   /* 列表是每次重畫的，所以事件用委派綁在容器上。 */
-  document.addEventListener('click', function (e) {
+  document.addEventListener('click', async function (e) {
     var t = e.target.closest ? e.target.closest('button') : null;
     if (!t) return;
     if (t.dataset.restock) return openMove(t.dataset.restock, 'in');
     if (t.dataset.adjust) return openMove(t.dataset.adjust, 'set');
     if (t.dataset.hist) return openHistory(t.dataset.hist);
-    if (t.dataset.track) return patchSettings(t.dataset.track, { trackStock: true }, '已開始追蹤庫存');
+    // 開始追蹤當下就該讓人直接填目前手上有幾個，不然勾了之後還要滑到上面
+    // 「追蹤中的庫存」清單裡重新找到同一個商品、再點一次調整才能填數量。
+    if (t.dataset.track) {
+      await patchSettings(t.dataset.track, { trackStock: true }, null);
+      openMove(t.dataset.track, 'set');
+      return;
+    }
     if (t.dataset.untrack) {
       var it = itemById(t.dataset.untrack);
       var msg = it && it.stock
