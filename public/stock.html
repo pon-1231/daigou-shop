@@ -374,7 +374,10 @@
     '</div>';
   }
 
-  function renderGroupedInto(el, items, rowHtml, emptyMsg) {
+  // 「追蹤中的庫存」預設收起來——商品一多，一打開畫面就是一長串，使用者
+  // 要看哪個分類自己點開就好。但如果使用者正在搜尋/篩選庫存不足，篩出來的
+  // 結果要直接看得到，不能也收起來逼人再點一次。
+  function renderGroupedInto(el, items, rowHtml, emptyMsg, startOpen) {
     if (items.length === 0) {
       el.innerHTML = '<p class="empty-state">' + emptyMsg + '</p>';
       return;
@@ -385,7 +388,7 @@
       return;
     }
     el.innerHTML = groups.map(function (g) {
-      return '<details class="stock-group" open>' +
+      return '<details class="stock-group"' + (startOpen ? ' open' : '') + '>' +
         '<summary>' + escapeHtml(g.group) + '（' + g.items.length + '）</summary>' +
         '<div class="stock-list">' + g.items.map(rowHtml).join('') + '</div>' +
       '</details>';
@@ -394,14 +397,15 @@
 
   function renderTracked() {
     var term = ($('search').value || '').trim().toLowerCase();
+    var onlyLow = $('onlyLow').checked;
     var items = allItems.filter(function (it) { return it.track_stock; });
-    if ($('onlyLow').checked) items = items.filter(function (it) { return it.low_stock; });
+    if (onlyLow) items = items.filter(function (it) { return it.low_stock; });
     if (term) items = items.filter(function (it) { return searchText(it).indexOf(term) !== -1; });
 
     var empty = allItems.some(function (it) { return it.track_stock; })
       ? '沒有符合條件的商品。'
       : '還沒有任何商品在追蹤庫存。到下面「還沒追蹤庫存的商品」選要管的商品，按「開始追蹤」。';
-    renderGroupedInto($('trackedList'), items, trackedRowHtml, empty);
+    renderGroupedInto($('trackedList'), items, trackedRowHtml, empty, !!(term || onlyLow));
   }
 
   function renderUntracked() {
@@ -409,7 +413,9 @@
     var all = allItems.filter(function (it) { return !it.track_stock; });
     $('untrackedCount').textContent = all.length;
     var items = term ? all.filter(function (it) { return searchText(it).indexOf(term) !== -1; }) : all;
-    renderGroupedInto($('untrackedList'), items, untrackedRowHtml, '沒有符合條件的商品。');
+    // 這份清單本來就是收在 <details id="untrackedPanel"> 裡要手動點開才看得到，
+    // 展開之後維持原本「分類預設都打開」的行為，不用再跟使用者多點一次。
+    renderGroupedInto($('untrackedList'), items, untrackedRowHtml, '沒有符合條件的商品。', true);
   }
 
   function renderAll() {
