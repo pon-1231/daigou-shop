@@ -248,7 +248,8 @@
     margin: -8px 0 12px; padding: 10px 14px; background: var(--accent-soft); border-radius: var(--radius-sm);
     display: flex; flex-direction: column; gap: 4px;
   }
-  .ocs-head { font-weight: 700; color: var(--accent); font-size: 11.5px; }
+  .ocs-head { font-weight: 700; color: var(--accent); font-size: 11.5px; cursor: pointer; }
+  .ocs-details .ocs-row { margin-top: 4px; }
   .ocs-row { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
   .ocs-size { color: var(--ink-soft); font-size: 11px; }
   .ocs-qty { font-family: var(--font-mono); color: var(--ink-soft); white-space: nowrap; }
@@ -574,6 +575,9 @@
   // 手動收合的訂單卡片，記在這裡才能撐過重畫——訂單列表只要有任何變動（編輯、
   // 篩選、載入）就會整個重畫一次，不記住的話收合狀態每次都會被重設掉。
   var collapsedOrderIds = new Set();
+  // 批次勾選的彙總明細預設收合（避免勾很多張訂單時一長串）；使用者點開後要記住，
+  // 不然每次勾選/取消勾選觸發的重畫都會把它打回收合。
+  var bulkSummaryOpen = false;
   var currentListIds = []; // 目前畫面上列出來的訂單 id，給「全選」用，依篩選/搜尋結果會變動
   var ORDER_STATUSES = ['待處理', '已下貨', '已出貨', '已完成', '已取消'];
   var activeStatusFilter = null; // status string | '__overdue__' | null
@@ -1954,7 +1958,12 @@
       var r = byKey[k];
       return '<div class="ocs-row"><span>' + escapeHtml(r.name) + (r.size ? ' <span class="ocs-size">(' + escapeHtml(r.size) + ')</span>' : '') + '</span><span class="ocs-qty">x' + r.qty + '</span></div>';
     }).join('');
-    return '<div class="ocs-head">已選 ' + matches.length + ' 張訂單，總共買了：</div>' + rows + '<div class="ocs-head">共 ' + totalQty + ' 件</div>';
+    // 勾選一多，明細很容易拉得很長，收合起來——標題列（張數/總件數）永遠看得到，
+    // 只收合逐項明細，點標題展開/收合。
+    return '<details class="ocs-details"' + (bulkSummaryOpen ? ' open' : '') + '>' +
+      '<summary class="ocs-head">已選 ' + matches.length + ' 張訂單，共 ' + totalQty + ' 件（點看明細）</summary>' +
+      rows +
+    '</details>';
   }
 
   function updateBulkBar() {
@@ -1968,6 +1977,12 @@
       $('bulkCount').textContent = selectedOrderIds.size + ' 筆已選取';
       summary.innerHTML = buildSelectedOrdersSummaryHtml(Array.from(selectedOrderIds));
       summary.style.display = '';
+      // <details> 的 toggle 事件不會冒泡，沒辦法用委派綁在外層容器上，
+      // 每次重畫都要重新抓新長出來的 <details> 節點直接綁。
+      var detailsEl = summary.querySelector('details.ocs-details');
+      if (detailsEl) {
+        detailsEl.addEventListener('toggle', function () { bulkSummaryOpen = detailsEl.open; });
+      }
     }
   }
 
