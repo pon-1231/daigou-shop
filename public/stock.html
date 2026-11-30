@@ -405,7 +405,8 @@
     var empty = allItems.some(function (it) { return it.track_stock; })
       ? '沒有符合條件的商品。'
       : '還沒有任何商品在追蹤庫存。到下面「還沒追蹤庫存的商品」選要管的商品，按「開始追蹤」。';
-    renderGroupedInto($('trackedList'), items, trackedRowHtml, empty, !!(term || onlyLow));
+    // 「追蹤中的庫存」是常常回來看的主要畫面，分類維持預設展開。
+    renderGroupedInto($('trackedList'), items, trackedRowHtml, empty, true);
   }
 
   function renderUntracked() {
@@ -413,9 +414,10 @@
     var all = allItems.filter(function (it) { return !it.track_stock; });
     $('untrackedCount').textContent = all.length;
     var items = term ? all.filter(function (it) { return searchText(it).indexOf(term) !== -1; }) : all;
-    // 這份清單本來就是收在 <details id="untrackedPanel"> 裡要手動點開才看得到，
-    // 展開之後維持原本「分類預設都打開」的行為，不用再跟使用者多點一次。
-    renderGroupedInto($('untrackedList'), items, untrackedRowHtml, '沒有符合條件的商品。', true);
+    // 「還沒追蹤庫存的商品」本來就是不常看的清單，商品量通常比追蹤中的還多，
+    // 展開外層 <details> 之後如果每個字母分類又全部打開，會是一長串逛不完——
+    // 分類改成預設收合，但使用者正在搜尋時要直接看到篩出來的結果。
+    renderGroupedInto($('untrackedList'), items, untrackedRowHtml, '沒有符合條件的商品。', !!term);
   }
 
   function renderAll() {
