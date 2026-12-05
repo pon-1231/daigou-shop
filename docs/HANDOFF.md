@@ -249,3 +249,10 @@ DDL、資料稽核、搬家全部不需要使用者進 Supabase 網頁貼 SQL。
 - 新增 `groupByName(items)`，在既有的 `groupBySortGroup()`（依字母分類）底下再依商品 `name` 分一層；`itemsListHtml(items, rowHtml)` 是新的共用渲染函式，同名只有一筆就照舊顯示單一行，同名有多筆（不同顏色/規格）就收成一個 `<details class="stock-name-group">`，標題顯示代表縮圖+商品名稱+「共 N 種規格」，點開才看得到每個顏色各自的庫存/門檻/操作按鈕。
 - `renderGroupedInto()` 內部原本直接 `g.items.map(rowHtml)` 的兩個地方（單一分類、多分類）都改呼叫 `itemsListHtml()`，**「追蹤中的庫存」「還沒追蹤庫存的商品」兩份清單共用同一套邏輯，兩邊都會套用這個分組**，不是只套用在使用者截圖的那份清單。
 - 這一層是**預設收合**（`<details>` 沒有 `open` 屬性），不像字母分類那層有 `startOpen` 參數可以依搜尋狀態自動展開——同名商品群組目前沒有這個智慧展開邏輯，使用者如果搜尋到剛好命中某個被收合的規格，還是要自己點開才看得到。
+
+## 19. 數字輸入框的滾輪防呆推廣到全站（2026-12-02 加的）
+
+**`pricing.html` 之前已經加過「滾輪滾到數字輸入框上時自動失焦」擋掉瀏覽器原生的滾輪調整數值行為（見第 2a 節左右、2026-11 的修正）。使用者後來問「全站還有哪裡用到滾輪」，發現這個防呆只套在 `pricing.html` 一頁，其他三頁（`records.html`/`import.html`/`stock.html`）的數字輸入框都還是裸的，滾輪照樣會誤觸改到數量/成本/售價/門檻等欄位。**
+
+- 同一段 `document.addEventListener('wheel', ...)` 複製貼到另外三個頁面的 `<script>` 最前面（`records.html`/`stock.html` 是 IIFE，貼在 `(function () {` 之後；`import.html` 沒有包 IIFE，直接貼在 `<script>` 開頭）——四個頁面各自一份，不是共用檔案，之後任何一頁要改這段邏輯記得四個地方都要改（這個專案本來就沒有共用 JS 模組，是既有慣例）。
+- 已用瀏覽器實測四個頁面：分別 focus 一個可見的 `number` 輸入框、dispatch 一個 `wheel` 事件，確認 `document.activeElement` 會變回非該輸入框（代表成功失焦、滾輪不會再改到數值）。`import.html` 的 `shipDays`、`stock.html` 的門檻輸入框因為預設被收合/隱藏起來，測試時用 JS 強制展開才能 focus 到，不是這個防呆本身有問題。

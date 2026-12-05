@@ -216,6 +216,13 @@
 </div>
 
 <script>
+  // 數字輸入框如果正在focus，滑鼠滾輪滾過去會被瀏覽器當成「調整數值」，捲頁面很容易誤觸改到
+  // 數量/成本/售價等欄位，所以滾輪滾到數字輸入框上時直接把焦點移開，滾輪就只會正常捲頁。
+  document.addEventListener('wheel', function (e) {
+    if (document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.type === 'number') {
+      document.activeElement.blur();
+    }
+  }, { passive: true });
   var $ = function (id) { return document.getElementById(id); };
   var state = { duplicates: [], newOrders: [], catalog: [], stockById: {}, picker: { orderIdx: null, itemIdx: null } };
 
