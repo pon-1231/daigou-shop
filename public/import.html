@@ -885,7 +885,8 @@
       sortGroups.forEach(function (sg) {
         var details = document.createElement('details');
         details.className = 'gallery-group';
-        details.open = true;
+        // 「未分類」「不賣」預設收起來，跟 records.html 同一套規則。
+        details.open = sg.group !== '未分類' && sg.group !== '不賣';
         var summary = document.createElement('summary');
         summary.textContent = sg.group + '（' + groupProducts(sg.products).length + '）';
         details.appendChild(summary);

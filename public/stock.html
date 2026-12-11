@@ -439,7 +439,10 @@
       return;
     }
     el.innerHTML = groups.map(function (g) {
-      return '<details class="stock-group"' + (startOpen ? ' open' : '') + '>' +
+      // 「未分類」「不賣」這兩個分類不管 startOpen 是什麼都收起來——未分類是
+      // 還沒整理的雜項，「不賣」是刻意移過去但想留紀錄的商品，平常不用管庫存。
+      var groupOpen = startOpen && g.group !== '未分類' && g.group !== '不賣';
+      return '<details class="stock-group"' + (groupOpen ? ' open' : '') + '>' +
         '<summary>' + escapeHtml(g.group) + '（' + g.items.length + '）</summary>' +
         '<div class="stock-list">' + itemsListHtml(g.items, rowHtml) + '</div>' +
       '</details>';

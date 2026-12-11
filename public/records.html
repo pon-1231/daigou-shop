@@ -924,7 +924,10 @@
     sortGroups.forEach(function (sg) {
       var details = document.createElement('details');
       details.className = 'gallery-group';
-      details.open = true;
+      // 「未分類」「不賣」預設收起來——未分類是還沒整理的雜項，「不賣」是刻意
+      // 移過去但還想留紀錄的商品，平常新增訂單選商品用不太到，其他正常分類
+      // （A/B/C...）維持預設展開。
+      details.open = sg.group !== '未分類' && sg.group !== '不賣';
       var summary = document.createElement('summary');
       summary.textContent = sg.group + '（' + groupProducts(sg.products).length + '）';
       details.appendChild(summary);

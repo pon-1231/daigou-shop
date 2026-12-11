@@ -1110,7 +1110,10 @@
     groups.forEach(function (g) {
       var details = document.createElement('details');
       details.className = 'saved-group';
-      details.open = true;
+      // 「未分類」「不賣」這兩個分類預設收起來——未分類通常是還沒整理的雜項，
+      // 「不賣」是賣不好但想留紀錄、刻意移過去的商品，兩個都不是平常要看的，
+      // 其他正常分類（A/B/C...）維持預設展開。
+      details.open = g.group !== '未分類' && g.group !== '不賣';
       var summary = document.createElement('summary');
       summary.textContent = g.group + '（' + groupByName(g.items).length + '）';
       details.appendChild(summary);
