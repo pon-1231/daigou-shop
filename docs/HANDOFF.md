@@ -284,3 +284,22 @@ DDL、資料稽核、搬家全部不需要使用者進 Supabase 網頁貼 SQL。
 
 - `GROUP_QUICK_PICKS`（寫死陣列）改成 `GROUP_QUICK_DEFAULT = ['A','B','C','D','E']`（永遠先列出來，當作「就算商品庫是空的也給預設選項」的基礎）+ 一個新函式 `currentGroupQuickPicks()`：從 `allSavedItems` 收集所有已經在用的 `sort_group`，扣掉已經在預設清單裡的 A~E，剩下的（例如使用者自己建的「不賣」「G」「X」）排序後接在後面。`renderGroupQuickButtons()` 改呼叫這個函式即時算，不是讀寫死的常數。
 - **踩到一個順序 bug**：頁面一開始 `allSavedItems`是空陣列，`renderGroupQuickButtons()` 在商品資料回來『之前』就先跑過一次（只會看到 A~E）；商品資料非同步抓回來後原本只呼叫了 `refreshGroupOptions()`（更新下拉選單），沒有重新呼叫 `renderGroupQuickButtons()`，導致快速按鈕永遠只顯示 A~E，資料其實早就回來了只是沒有重畫。補上這一行之後才在瀏覽器裡實測確認按鈕正確長出「不賣」「G」「X」。
+
+## 23. 「不賣」分類排序移到最後一批、未分類之前（2026-12-02 加的）
+
+**使用者發現「不賣」這個分類在分類清單/圖庫/快速選按鈕裡，用中文排序規則（`localeCompare(..., 'zh-Hant')`）會被排到「A」前面去，要求把它移到「X」後面（也就是所有正常字母分類的最後面，但還是在「未分類」前面）。**
+
+- 四個檔案（`pricing.html` 的 `groupByCategory()`、`records.html`/`import.html`/`stock.html` 各自的 `groupBySortGroup()`）裡，原本只有「未分類固定排最後」這一條排序規則，現在都加上「不賣排在未分類前面、但排在其他所有正常分類後面」：
+
+  ```js
+  order.sort(function (a, b) {
+    if (a === '未分類') return 1;
+    if (b === '未分類') return -1;
+    if (a === '不賣') return 1;
+    if (b === '不賣') return -1;
+    return a.localeCompare(b, 'zh-Hant');
+  });
+  ```
+
+- `pricing.html` 的 `currentGroupQuickPicks()`（第 22 節新增的動態快速選按鈕）也用同樣規則把「不賣」排到其他額外分類（例如「G」「X」）後面，跟商品庫清單的排序看起來一致，不會「清單裡不賣排最後、快速按鈕卻排中間」兩邊對不起來。
+- 已用真實資料庫驗證四個頁面的分類順序都變成 `A, B, C, D, E, G, X, 不賣, 未分類`。

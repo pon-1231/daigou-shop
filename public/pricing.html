@@ -1079,8 +1079,13 @@
       groups[g].push(it);
     });
     order.sort(function (a, b) {
+      // 「未分類」固定排最後；「不賣」排在所有正常分類（A/B/C...）後面、
+      // 但在「未分類」前面——不然「不賣」用中文排序規則會被排到字母分類
+      // 前面去，使用者要的是排在最後一批。
       if (a === '未分類') return 1;
       if (b === '未分類') return -1;
+      if (a === '不賣') return 1;
+      if (b === '不賣') return -1;
       return a.localeCompare(b, 'zh-Hant');
     });
     return order.map(function (g) { return { group: g, items: sortByItemNo(groups[g]) }; });
@@ -1138,7 +1143,13 @@
   function currentGroupQuickPicks() {
     var used = Array.from(new Set(allSavedItems.map(function (it) { return (it.sort_group || '').trim(); }).filter(Boolean)));
     var extra = used.filter(function (g) { return GROUP_QUICK_DEFAULT.indexOf(g) === -1; });
-    extra.sort(function (a, b) { return a.localeCompare(b, 'zh-Hant'); });
+    // 「不賣」排在其他額外分類最後面，跟商品庫清單/各頁面圖庫的排序規則一致
+    // （不然中文排序規則會把「不賣」排到「G」「X」前面去）。
+    extra.sort(function (a, b) {
+      if (a === '不賣') return 1;
+      if (b === '不賣') return -1;
+      return a.localeCompare(b, 'zh-Hant');
+    });
     return GROUP_QUICK_DEFAULT.concat(extra);
   }
   function renderGroupQuickButtons() {
