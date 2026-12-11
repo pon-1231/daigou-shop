@@ -1131,12 +1131,21 @@
     $('groupOptions').innerHTML = groups.map(function (g) { return '<option value="' + escapeHtml(g) + '">'; }).join('');
   }
 
-  var GROUP_QUICK_PICKS = ['A', 'B', 'C', 'D', 'E'];
+  // A~E 一律先列出來，就算商品庫裡還沒有任何一筆用到也先給個快速選項；
+  // 其他已經真的在用的分類（例如使用者自己打的「不賣」「G」「X」）接在後面，
+  // 不用每次都點開下面的下拉選單才找得到。
+  var GROUP_QUICK_DEFAULT = ['A', 'B', 'C', 'D', 'E'];
+  function currentGroupQuickPicks() {
+    var used = Array.from(new Set(allSavedItems.map(function (it) { return (it.sort_group || '').trim(); }).filter(Boolean)));
+    var extra = used.filter(function (g) { return GROUP_QUICK_DEFAULT.indexOf(g) === -1; });
+    extra.sort(function (a, b) { return a.localeCompare(b, 'zh-Hant'); });
+    return GROUP_QUICK_DEFAULT.concat(extra);
+  }
   function renderGroupQuickButtons() {
     var el = $('groupQuickBtns');
     var current = $('productGroup').value.trim();
     el.innerHTML = '';
-    GROUP_QUICK_PICKS.forEach(function (g) {
+    currentGroupQuickPicks().forEach(function (g) {
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = g;
@@ -1658,6 +1667,9 @@
     allSavedItems = items;
     renderSavedList('');
     refreshGroupOptions();
+    // 快速選分類按鈕（A~E + 其他已經在用的分類）要吃得到商品庫資料才知道
+    // 「其他分類」有哪些，頁面一開始 allSavedItems 還是空的，資料回來後要重畫一次。
+    renderGroupQuickButtons();
   }).catch(function () {
     $('savedList').innerHTML = '<p class="empty-state">清單載入失敗，請重新整理頁面再試一次。</p>';
   });
