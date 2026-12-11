@@ -941,6 +941,12 @@
 
   var currentPickerName = null;
   var currentPickerTemplate = null;
+  // 「+新增尺寸」沒有顏色/品項欄位可以填，所以新增時都是直接拿第一筆既有
+  // 變體的顏色當樣板——這對「同名商品只是尺寸不同、顏色都一樣」的情況沒問題，
+  // 但碰到「同名商品底下每一筆其實是完全不同的東西、顏色欄位各自存著不同值」
+  // （例如代購商品拿顏色欄位存「品項」名稱）就會把第一筆的顏色誤套到新加的
+  // 那一筆上。記住「這個商品底下顏色是不是都一樣」，不一樣就不要繼承。
+  var currentPickerColorUniform = true;
   var editingVariantId = null;
   var editingVariantOriginalSizes = null;
   var editingOriginalSize = null;
@@ -1103,6 +1109,7 @@
     var colorCount = uniqNonEmpty(options.map(function (o) { return o.color; })).length;
     var sizeCount = uniqNonEmpty(options.map(function (o) { return o.size; })).length;
     var is2d = colorCount > 1 && sizeCount > 1;
+    currentPickerColorUniform = colorCount <= 1;
 
     if (is2d) {
       render2dPicker(options);
@@ -1184,7 +1191,12 @@
         });
         if (dupCheck) { showToast('這個尺寸已經有了，改用✎編輯它的價格'); btn.disabled = false; return; }
 
-        var newPayload = buildPricedItemPayload(currentPickerTemplate || {}, size, cost, price);
+        // 顏色欄位不是每個商品都代表「同一個東西的不同色」——有些商品（例如代購
+        // 商品）拿顏色欄位存每一筆各自不同的品項名稱。顏色不統一時，新增尺寸
+        // 不要硬繼承第一筆的顏色，不然會把不相干的值套到新加的這一筆上。
+        var tplForNewSize = currentPickerTemplate || {};
+        if (!currentPickerColorUniform) tplForNewSize = Object.assign({}, tplForNewSize, { color: '' });
+        var newPayload = buildPricedItemPayload(tplForNewSize, size, cost, price);
         var newRes = await fetch('/api/priced-items', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
