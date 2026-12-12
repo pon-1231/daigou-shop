@@ -303,3 +303,17 @@ DDL、資料稽核、搬家全部不需要使用者進 Supabase 網頁貼 SQL。
 
 - `pricing.html` 的 `currentGroupQuickPicks()`（第 22 節新增的動態快速選按鈕）也用同樣規則把「不賣」排到其他額外分類（例如「G」「X」）後面，跟商品庫清單的排序看起來一致，不會「清單裡不賣排最後、快速按鈕卻排中間」兩邊對不起來。
 - 已用真實資料庫驗證四個頁面的分類順序都變成 `A, B, C, D, E, G, X, 不賣, 未分類`。
+
+## 24. `import.html` 補上折價顯示+手動調整總金額（2026-12-13 加的）
+
+**使用者截圖回報一筆真實訂單：匯入後的訂單正確存了「折價 NT$30：賣貨便折價券/運費券抵扣」，但匯入審核畫面上完全沒有顯示這個折價，使用者在匯入當下看不出這張訂單有問題（實際上是客人用了免運券，金額本來就該變少，不是比對錯誤）。**
+
+- **後端其實早就算對了，只是前端沒有顯示**：`importFeebee.js` 的 `parseSheet()` 早就有解析「使用賣家折價券抵扣(C)/使用平台運費券折抵(D)/使用平台折價券折抵(E)」這三個賣貨便欄位（`discC`/`discD`/`discE`），`discountAmount = discC+discD+discE`、`discountReason` 固定文字「賣貨便折價券/運費券抵扣」也早就算好、也早就有跟著訂單一起送到前端（`state.newOrders[i].discountAmount`），送出匯入時也早就正確帶進 `POST /api/orders` 的 `discountAmount`/`discountReason` 欄位——問題只在 `orderCardHtml()` 從來沒有把這個欄位渲染出來，使用者在審核畫面上完全看不到，只能等匯入完去 `records.html` 才看得到。
+- **新增 `orderDiscountHtml(o, idx)`**，畫在每張訂單卡片的商品清單下面、備註欄位上面：
+  - `discountAmount !== 0` 時顯示一行紅字提示（`⚠ 這筆訂單折價 NTX，請確認理由：...`），讓使用者在審核當下就看得到、不用等匯入完才發現金額對不上。
+  - 一個「總金額」數字輸入框（`.oc-total-override`），填的是折價後、客人實際付的金額，留空等於沒有折價——**完全比照 `records.html` 新增訂單表單既有的 `orderTotalOverride` 邏輯**（`itemsRawTotal(o) - 總金額輸入值 = discountAmount`），新增了 `itemsRawTotal(o)` 這個「不扣折價的商品售價總和」輔助函式。這個欄位不只能顯示賣貨便自動抓到的折價，使用者也可以對**任何一筆訂單**（不只是系統偵測到有折價的）手動填總金額來調整，滿足「其他沒問題的訂單也要能手動改金額」的需求。
+  - `discountAmount !== 0` 時才出現的「折價/調整理由」文字輸入框（`.oc-discount-reason`），自動偵測到的訂單會預先帶入「賣貨便折價券/運費券抵扣」，使用者也可以自己改。
+  - 確認匯入（`commitBtn`）送出前新增一道驗證：金額有調整（`discountAmount !== 0`）但理由是空的就擋下來、跳 toast 提示，跟 `records.html` 新增訂單、`orders.js` 後端的「有調整金額一定要填理由」是同一條規則。
+- `.oc-total-override` 用 `change` 事件（不是 `input`）才觸發整個重畫，因為折價不等於 0 時要多跳出理由欄位，純粹改 state 沒辦法讓那個欄位冒出來；`.oc-discount-reason` 則跟 `oc-note`/`oc-name-input` 一樣用 `input`/`change` 直接改 state、不整個重畫，避免打字打到一半被重畫打斷、游標跑掉。
+- **踩到一個雙重 `NT$` 前綴的小 bug**：`.oc-total-override` 的 `placeholder` 原本寫成 `'NT$' + fmt(rawTotal)`，但 `fmt()` 自己就會加 `NT$` 前綴，疊起來變成「NT$NT$200」——跟這次 session 稍早在 `itemCardHtml()` 踩過的同一種 bug，已經拿掉多餘的前綴。
+- 已用模擬 fetch 完整測試兩種情境：(1) 系統自動偵測到折價的訂單——紅字提示、總金額欄位、理由欄位都正確顯示/預填；(2) 原本沒有折價的訂單，手動把總金額改小——理由欄位正確冒出來，不填理由送出會被攔下，填了理由後送出的 `discountAmount`/`discountReason` 都正確。

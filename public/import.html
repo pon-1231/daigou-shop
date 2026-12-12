@@ -66,6 +66,16 @@
     width: 100%; margin-top: 10px; font-size: 12.5px; min-height: 44px; font-family: var(--font-body);
     border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 7px 10px; resize: vertical;
   }
+  /* 賣貨便有時候用折價券/運費券讓客人實際付的錢比商品售價總和少——後端已經
+     從「使用賣家折價券抵扣(C)/平台運費券折抵(D)/平台折價券折抵(E)」這三欄
+     自動算出折價金額，但原本畫面上完全沒有顯示出來，使用者在匯入當下看不到
+     「這張訂單有折價」。這個區塊讓折價（不管是系統自動抓到的還是自己手動調）
+     隨時看得到、改得了。 */
+  .oc-discount-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .oc-discount-row label { font-size: 12px; color: var(--ink-soft); white-space: nowrap; margin: 0; }
+  .oc-total-override { width: 110px !important; font-size: 12.5px; padding: 6px 8px; }
+  .oc-discount-reason { flex: 1 1 200px; font-size: 12.5px; padding: 6px 8px; }
+  .oc-discount-auto-note { font-size: 11.5px; color: var(--bad); font-weight: 600; width: 100%; }
 
   /* 選圖面板開著時，訂單卡片分兩欄：左邊挑商品、右邊是這張訂單本身的內容
      (含新增進去的商品)，兩邊同時看得到，不用一直滑上滑下比對。訂單量多、
@@ -441,6 +451,34 @@
   function currentOrderProfit(o) {
     return o.items.reduce(function (s, it) { return s + (itemEffectivePrice(it) - itemEffectiveCost(it)) * it.qty; }, 0) - (Number(o.discountAmount) || 0);
   }
+  // 「總金額」欄位填的是折價後、客人實際付的金額；跟商品售價總和（沒扣折價）
+  // 的差額就是 discountAmount——跟 records.html 的 orderTotalOverride 同一套邏輯。
+  function itemsRawTotal(o) {
+    return o.items.reduce(function (s, it) { return s + itemEffectivePrice(it) * it.qty; }, 0);
+  }
+
+  // 賣貨便有時候會用「賣家折價券/平台運費券/平台折價券」讓客人實際付的錢比
+  // 商品售價總和少，後端 importFeebee.js 已經從對應欄位自動算出 discountAmount
+  // 並附上固定理由「賣貨便折價券/運費券抵扣」，但原本畫面上完全沒有顯示出來，
+  // 使用者在匯入當下看不出這張訂單有折價，匯入後才在 records.html 看到對不起來
+  // 的金額。這裡補一個隨時看得到、也能自己手動調整的「總金額」欄位——跟
+  // records.html 的 orderTotalOverride 同一套邏輯：總金額欄位填的是折價後的
+  // 實收金額，留空等於沒有折價；跟商品售價總和的差額就是 discountAmount。
+  function orderDiscountHtml(o, idx) {
+    var rawTotal = itemsRawTotal(o);
+    var discountAmount = Number(o.discountAmount) || 0;
+    var html = '<div class="oc-discount-row">';
+    if (discountAmount !== 0) {
+      html += '<div class="oc-discount-auto-note">⚠ 這筆訂單折價 ' + fmt(discountAmount) + '，請確認理由：' + escapeHtml(o.discountReason || '（尚未填理由）') + '</div>';
+    }
+    html += '<label>總金額</label>';
+    html += '<input type="number" class="oc-total-override" data-order="' + idx + '" min="0" value="' + (discountAmount !== 0 ? (rawTotal - discountAmount) : '') + '" placeholder="' + fmt(rawTotal) + '">';
+    if (discountAmount !== 0) {
+      html += '<input type="text" class="oc-discount-reason" data-order="' + idx + '" placeholder="折價/調整理由（例如：賣貨便折價券/運費券抵扣）" value="' + escapeHtml(o.discountReason || '') + '">';
+    }
+    html += '</div>';
+    return html;
+  }
 
   function orderCardHtml(o, idx) {
     var statusCls = o.importState === 'done' ? 'imported' : (o.importState === 'error' ? 'import-error' : '');
@@ -456,6 +494,7 @@
     if (o.mergeSuspect) mainHtml += mergeWarningHtml(idx, o);
     o.items.forEach(function (it, i) { mainHtml += itemRowHtml(idx, i, it); });
     if (o.importState !== 'done') mainHtml += '<button type="button" class="oc-add-item" data-order="' + idx + '">+ 新增商品（例如飛機盒等包材）</button>';
+    mainHtml += orderDiscountHtml(o, idx);
     mainHtml += '<textarea class="oc-note" data-order="' + idx + '" placeholder="訂單備註…">' + escapeHtml(o.note || '') + '</textarea>';
 
     var html = '<div class="panel panel-pad order-card ' + statusCls + '" data-order="' + idx + '">';
@@ -637,6 +676,24 @@
     }
     if (e.target.classList.contains('oc-note') && (e.type === 'input' || e.type === 'change')) {
       state.newOrders[Number(e.target.getAttribute('data-order'))].note = e.target.value;
+      return;
+    }
+
+    // 「總金額」是數字輸入框，改完通常會失焦（跟 oi-qty-input 同一套慣例），
+    // 用 change（不是 input）才重畫，不會打字打到一半就整個重畫一次。重畫是
+    // 必要的：折價不等於 0 時要多跳出理由欄位，純粹改 state 沒辦法讓那個欄位
+    // 冒出來。
+    if (e.target.classList.contains('oc-total-override') && e.type === 'change') {
+      var totalOrder = state.newOrders[Number(e.target.getAttribute('data-order'))];
+      var raw = e.target.value;
+      totalOrder.discountAmount = raw === '' ? 0 : (itemsRawTotal(totalOrder) - Number(raw));
+      renderNewOrders();
+      return;
+    }
+    // 理由欄位是文字輸入，打字打到一半不能整個重畫（會丟焦點），直接改 state，
+    // 送出匯入前才會讀到。
+    if (e.target.classList.contains('oc-discount-reason') && (e.type === 'input' || e.type === 'change')) {
+      state.newOrders[Number(e.target.getAttribute('data-order'))].discountReason = e.target.value;
       return;
     }
 
@@ -1101,6 +1158,13 @@
     var unackedMerge = toSend.filter(function (o) { return o.mergeSuspect && !o.mergeAcknowledged; });
     if (unackedMerge.length > 0) {
       showToast('還有 ' + unackedMerge.length + ' 筆訂單疑似被合併過，請先確認紅字的合併警告');
+      return;
+    }
+    // 跟 records.html 新增訂單同一條規則：金額有調整（不等於 0）就一定要填理由，
+    // 不然淨利數字變了卻說不出為什麼，之後對帳會看不懂。
+    var missingDiscountReason = toSend.filter(function (o) { return (Number(o.discountAmount) || 0) !== 0 && !(o.discountReason || '').trim(); });
+    if (missingDiscountReason.length > 0) {
+      showToast('還有 ' + missingDiscountReason.length + ' 筆訂單總金額有調整但沒填理由，請先補上');
       return;
     }
 
