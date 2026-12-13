@@ -348,6 +348,13 @@
      而不是真的空行。 */
   .oc-note { font-size: 15px; color: var(--bad); font-weight: 600; margin-top: 6px; white-space: pre-wrap; }
   .oc-discount { font-size: 12.5px; color: var(--warn); margin-top: 6px; }
+  /* 客人特殊備註（跨訂單跟著同一個客人，例如「不噴香氛」）故意放在卡片最上面、
+     比訂單自己的備註更顯眼——這是「這個人」的提醒，不是「這張訂單」的提醒，
+     瀏覽訂單列表時要第一眼就看到，不用等滑到最下面才注意到。 */
+  .oc-customer-note {
+    font-size: 12.5px; color: var(--bad); font-weight: 600; margin-top: 4px;
+    background: var(--bad-soft); border-radius: var(--radius-sm); padding: 4px 8px; display: inline-block;
+  }
   .oc-actions { display: flex; gap: 6px; margin-top: 10px; }
 
   .oc-history { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 10px; }
@@ -446,6 +453,10 @@
           <div class="two-col">
             <div class="field"><label>客人名稱<span class="required-mark">*</span></label><input type="text" id="customerName" placeholder="例如：阿美"><span class="hint" id="repeatHint" style="display:none;"></span></div>
             <div class="field"><label>日期<span class="required-mark">*</span></label><input type="date" id="soldAt"></div>
+          </div>
+          <div class="field">
+            <label>客人特殊備註<span class="hint">選填，例如「不噴香氛」「不要緩衝袋」——這個客人之後回購，不管是新增訂單還是匯入訂單都會提醒你，不是這張訂單自己的備註</span></label>
+            <textarea id="customerNote" placeholder="例如：不噴香氛"></textarea>
           </div>
           <div class="two-col">
             <div class="field">
@@ -577,6 +588,7 @@
   var allOrders = [];
   var allProducts = [];
   var stockById = {};   // priced_items.id -> { stock, low }，只有開啟追蹤的商品才會在裡面
+  var customerNotesByKey = {};  // customerKey(name) -> 備註文字，跨訂單跟著同一個客人（例如「不噴香氛」）
   var cart = [];
   var selectedOrderIds = new Set();
   // 手動收合的訂單卡片，記在這裡才能撐過重畫——訂單列表只要有任何變動（編輯、
@@ -1442,6 +1454,20 @@
   }
   loadStock();
 
+  /* 客人特殊備註也是另外抓的，抓不到就當作沒有任何客人有備註，不擋主流程。 */
+  function loadCustomerNotes() {
+    return fetch('/api/customer-notes').then(function (res) {
+      if (!res.ok) throw new Error();
+      return res.json();
+    }).then(function (rows) {
+      customerNotesByKey = {};
+      rows.forEach(function (r) { customerNotesByKey[r.customer_key] = r.note; });
+      updateRepeatHint();
+      renderAll();
+    }).catch(function () { /* 沒備註資料就不顯示，不影響下單 */ });
+  }
+  loadCustomerNotes();
+
   /* ---------- Order-level photo ---------- */
 
   $('photoInput').addEventListener('change', function () {
@@ -1741,6 +1767,8 @@
         return o2.id !== o.id && customerKey(o2.customer_name) === repeatKey && new Date(o2.created_at) < new Date(o.created_at);
       }).length : 0;
 
+      var customerNoteText = repeatKey ? customerNotesByKey[repeatKey] : null;
+
       if (selectedOrderIds.has(o.id)) card.classList.add('selected');
       if (collapsedOrderIds.has(o.id)) card.classList.add('collapsed');
 
@@ -1751,6 +1779,7 @@
             '<span class="oc-top-right"><span class="oc-date">' + escapeHtml(o.sold_at) + '</span>' +
               '<button type="button" class="oc-toggle" data-action="toggle-collapse" title="收合/展開">▾</button></span>' +
           '</div>' +
+          (customerNoteText ? '<div class="oc-customer-note">⚠ ' + escapeHtml(customerNoteText) + '</div>' : '') +
           '<div class="oc-controls">' +
             '<select class="status-select s-' + status + '" data-action="status">' + statusOptions + '</select>' +
             (o.status_updated_at ? '<span class="status-updated-note">狀態更新：' + formatDateTime(o.status_updated_at) + '</span>' : '') +
@@ -2124,15 +2153,26 @@
     return (name || '').split('/')[0].trim().toLowerCase();
   }
 
+  // 客人備註欄位只在「打字打到換了另一個客人身分」才重新帶入既有備註，
+  // 不然 customerName 每打一個字都會觸發，會把使用者正在打的備註蓋掉。
+  var lastLoadedNoteKey = null;
   function updateRepeatHint() {
     var el = $('repeatHint');
     var key = customerKey($('customerName').value);
+    if (key !== lastLoadedNoteKey) {
+      lastLoadedNoteKey = key;
+      $('customerNote').value = key ? (customerNotesByKey[key] || '') : '';
+    }
     if (!key) { el.style.display = 'none'; return; }
     var pastCount = allOrders.filter(function (o) {
       return o.id !== editingId && customerKey(o.customer_name) === key;
     }).length;
-    if (pastCount === 0) { el.style.display = 'none'; return; }
-    el.textContent = '🔁 本次為回購第 ' + pastCount + ' 次';
+    var note = customerNotesByKey[key];
+    var parts = [];
+    if (pastCount > 0) parts.push('🔁 本次為回購第 ' + pastCount + ' 次');
+    if (note) parts.push('⚠ ' + note);
+    if (parts.length === 0) { el.style.display = 'none'; return; }
+    el.textContent = parts.join('　');
     el.style.display = '';
   }
 
@@ -2212,6 +2252,21 @@
         throw new Error(errBody.error || (isEditing ? '更新失敗' : '新增失敗'));
       }
       var saved = await res.json();
+
+      // 客人備註是獨立於訂單之外的資源（跨訂單跟著同一個客人），訂單存檔成功後
+      // 順便存一次；空字串後端會直接刪掉那筆紀錄，不會留一堆空白備註。失敗了
+      // 也不影響訂單已經存成功，安靜失敗就好，不特別跳錯誤訊息。
+      var noteKey = customerKey($('customerName').value);
+      if (noteKey) {
+        var noteVal = $('customerNote').value.trim();
+        fetch('/api/customer-notes/' + encodeURIComponent(noteKey), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ note: noteVal })
+        }).then(function () {
+          if (noteVal) customerNotesByKey[noteKey] = noteVal; else delete customerNotesByKey[noteKey];
+        }).catch(function () {});
+      }
 
       if (isEditing) {
         var idx = allOrders.findIndex(function (x) { return x.id === saved.id; });

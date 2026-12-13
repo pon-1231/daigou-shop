@@ -317,3 +317,12 @@ DDL、資料稽核、搬家全部不需要使用者進 Supabase 網頁貼 SQL。
 - `.oc-total-override` 用 `change` 事件（不是 `input`）才觸發整個重畫，因為折價不等於 0 時要多跳出理由欄位，純粹改 state 沒辦法讓那個欄位冒出來；`.oc-discount-reason` 則跟 `oc-note`/`oc-name-input` 一樣用 `input`/`change` 直接改 state、不整個重畫，避免打字打到一半被重畫打斷、游標跑掉。
 - **踩到一個雙重 `NT$` 前綴的小 bug**：`.oc-total-override` 的 `placeholder` 原本寫成 `'NT$' + fmt(rawTotal)`，但 `fmt()` 自己就會加 `NT$` 前綴，疊起來變成「NT$NT$200」——跟這次 session 稍早在 `itemCardHtml()` 踩過的同一種 bug，已經拿掉多餘的前綴。
 - 已用模擬 fetch 完整測試兩種情境：(1) 系統自動偵測到折價的訂單——紅字提示、總金額欄位、理由欄位都正確顯示/預填；(2) 原本沒有折價的訂單，手動把總金額改小——理由欄位正確冒出來，不填理由送出會被攔下，填了理由後送出的 `discountAmount`/`discountReason` 都正確。
+
+## 25. 客人層級的特殊備註（2026-12-13 加的）
+
+**使用者要的是「這個人」的備註（例如「不噴香氛」），不是「這張訂單」的備註——同一個客人之後回購，不管是 `records.html` 新增訂單還是 `import.html` 匯入訂單，都要自動跳出這個提醒，不用每次重新想/重新打字。這跟既有的訂單備註（`orders.note`，只屬於那一張訂單）是完全分開的兩個概念。**
+
+- **新增資料表 `customer_notes`**（`id`/`customer_key` unique/`note`/`updated_at`），用 `src/routes/customerNotes.js` 兩個端點管理：`GET /api/customer-notes` 回傳全部（前端自己組成 `{key: note}` 的 map，一次抓完不用每個客人各打一次 API）；`PUT /api/customer-notes/:key` 新增/覆蓋，**備註清空就直接刪掉那一列**，不留一堆空白紀錄佔表。身分依據固定用小寫、trim 過的 `customer_key`，跟 `records.html` 既有的 `customerKey(name)`（取 `/` 前面那段）、`importFeebee.js` 既有的 `repeatCountByHandle` 是同一套身分比對邏輯，直接沿用，沒有另外發明一套。
+- **`records.html`**：新增訂單表單裡客人名稱欄位下面多一個「客人特殊備註」欄位。`customerName` 打字時（`updateRepeatHint()`）偵測到客人身分（`customerKey`）換了才重新帶入這個客人既有的備註，不是每個字都重載（不然使用者正在打備註會被蓋掉）。「回購第N次」提示列旁邊也會接著顯示備註內容（`🔁 本次為回購第 1 次　⚠ 不噴香氛`）。**備註不是獨立存檔**，是訂單送出（新增或編輯）成功後順便打一次 `PUT /api/customer-notes/:key`，失敗也不影響訂單本身已經存成功（安靜失敗，不特別跳錯誤）。既有的訂單列表卡片也補了一行 `.oc-customer-note`（紅底顯眼，位置在卡片最上面、比訂單自己的備註更顯眼），瀏覽歷史訂單時也看得到這個客人的備註。
+- **`import.html`**：每張訂單卡片頭部新增一個可編輯的「客人特殊備註」欄位（`customerNoteHtml()`），身分依據是 `handleOverride || feedbackHandle || customerMasked`（跟送出匯入時組 `customerName` 用的是同一條 fallback 鏈，新增了對應的 `orderCustomerKey(o)` 輔助函式）。解析完成後除了原本就有的 `/api/stock`，多串一次 `/api/customer-notes` 抓全部備註存進 `state.customerNotesByKey`。確認匯入、每筆訂單存檔成功後，比照 `records.html` 的做法，順便存一次這個客人的備註。欄位有內容時邊框變紅、字變紅粗體（`.has-note` class），跟 `records.html` 的視覺語言一致。
+- 已用真實資料庫完整測試：`records.html` 新增訂單 → 填客人名稱+備註 → 送出 → 確認 `customer_notes` 表正確存了一筆；重新整理頁面、再打一次同一個客人名稱 → 「回購第1次」跟備註都正確自動跳出來、備註欄位也正確預填；既有訂單列表卡片上也正確顯示紅底備註。`import.html` 用模擬訂單資料（真實的 `/api/customer-notes` fetch 沒有 mock）驗證解析完成後正確抓到剛剛存的備註、欄位正確預填+套用 `.has-note` 樣式。測試訂單跟測試備註事後都刪乾淨。

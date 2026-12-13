@@ -66,6 +66,14 @@
     width: 100%; margin-top: 10px; font-size: 12.5px; min-height: 44px; font-family: var(--font-body);
     border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 7px 10px; resize: vertical;
   }
+  /* 客人特殊備註（跨訂單跟著同一個客人，不是這張訂單自己的備註）故意放在卡片
+     最上面、比訂單備註更顯眼，而且有內容時邊框變紅——瀏覽訂單時要第一眼看到，
+     跟 records.html 的 .oc-customer-note 是同一個用意，這邊多了可以直接編輯。 */
+  .oc-customer-note-input {
+    width: 100%; margin-top: 8px; font-size: 12.5px; min-height: 32px; font-family: var(--font-body);
+    border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 6px 10px; resize: vertical;
+  }
+  .oc-customer-note-input.has-note { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); font-weight: 600; }
   /* 賣貨便有時候用折價券/運費券讓客人實際付的錢比商品售價總和少——後端已經
      從「使用賣家折價券抵扣(C)/平台運費券折抵(D)/平台折價券折抵(E)」這三欄
      自動算出折價金額，但原本畫面上完全沒有顯示出來，使用者在匯入當下看不到
@@ -234,7 +242,7 @@
     }
   }, { passive: true });
   var $ = function (id) { return document.getElementById(id); };
-  var state = { duplicates: [], newOrders: [], catalog: [], stockById: {}, picker: { orderIdx: null, itemIdx: null } };
+  var state = { duplicates: [], newOrders: [], catalog: [], stockById: {}, customerNotesByKey: {}, picker: { orderIdx: null, itemIdx: null } };
 
   var REASON_LABEL = {
     no_prefix: '商品庫裡找不到對應的商品（編號跟名稱都比對不到）',
@@ -317,6 +325,14 @@
           // 這支 /api/stock 比上面的 renderNewOrders() 晚回來，剛解析完畫面上看不到
           // 庫存提醒／售完標籤——資料回來後要再畫一次才會補上去。
           renderNewOrders();
+        }).then(function () {
+          // 客人特殊備註（跟 records.html 同一套，跨訂單跟著同一個客人），同一套
+          // 「晚回來要再畫一次」的理由。
+          return fetch('/api/customer-notes').then(function (r) { return r.json(); }).then(function (rows) {
+            state.customerNotesByKey = {};
+            (rows || []).forEach(function (r) { state.customerNotesByKey[r.customer_key] = r.note; });
+            renderNewOrders();
+          }).catch(function () {});
         });
       })
       .catch(function (err) {
@@ -457,6 +473,22 @@
     return o.items.reduce(function (s, it) { return s + itemEffectivePrice(it) * it.qty; }, 0);
   }
 
+  // 跟 records.html 的 customerKey() 同一套取法，只是這裡不用再切 "/"——
+  // handleOverride/feedbackHandle/customerMasked 這幾個欄位本身就已經是乾淨的
+  // 帳號/暱稱，訂單編號是送出匯入時才另外接在後面組成完整 customerName。
+  function orderCustomerKey(o) {
+    return (o.handleOverride || o.feedbackHandle || o.customerMasked || '').trim().toLowerCase();
+  }
+
+  // 客人特殊備註（跟 records.html 同一套，跨訂單跟著同一個客人，例如「不噴香氛」）：
+  // 預設帶入這個客人目前已經存的備註，使用者可以直接在這裡看到/補充/修改，
+  // 不用跳到別的畫面才能設定。
+  function customerNoteHtml(o, idx) {
+    var key = orderCustomerKey(o);
+    var value = o.customerNoteOverride !== undefined ? o.customerNoteOverride : (key ? (state.customerNotesByKey[key] || '') : '');
+    return '<textarea class="oc-customer-note-input' + (value ? ' has-note' : '') + '" data-order="' + idx + '" placeholder="客人特殊備註（例如：不噴香氛），這個客人之後回購在新增訂單/匯入訂單都會提醒">' + escapeHtml(value) + '</textarea>';
+  }
+
   // 賣貨便有時候會用「賣家折價券/平台運費券/平台折價券」讓客人實際付的錢比
   // 商品售價總和少，後端 importFeebee.js 已經從對應欄位自動算出 discountAmount
   // 並附上固定理由「賣貨便折價券/運費券抵扣」，但原本畫面上完全沒有顯示出來，
@@ -491,6 +523,7 @@
     mainHtml += '</div>';
     mainHtml += '<span class="oc-meta">' + o.date + ' · 共 ' + fmt(currentOrderTotal(o)) + ' · 淨利 ' + fmt(currentOrderProfit(o)) + (o.importState === 'done' ? ' · 已匯入' : (o.importState === 'error' ? ' · 匯入失敗：' + (o.importError || '') : '')) + '</span>';
     mainHtml += '</div>';
+    mainHtml += customerNoteHtml(o, idx);
     if (o.mergeSuspect) mainHtml += mergeWarningHtml(idx, o);
     o.items.forEach(function (it, i) { mainHtml += itemRowHtml(idx, i, it); });
     if (o.importState !== 'done') mainHtml += '<button type="button" class="oc-add-item" data-order="' + idx + '">+ 新增商品（例如飛機盒等包材）</button>';
@@ -676,6 +709,10 @@
     }
     if (e.target.classList.contains('oc-note') && (e.type === 'input' || e.type === 'change')) {
       state.newOrders[Number(e.target.getAttribute('data-order'))].note = e.target.value;
+      return;
+    }
+    if (e.target.classList.contains('oc-customer-note-input') && (e.type === 'input' || e.type === 'change')) {
+      state.newOrders[Number(e.target.getAttribute('data-order'))].customerNoteOverride = e.target.value;
       return;
     }
 
@@ -1198,8 +1235,25 @@
       fetch('/api/orders', { method: 'POST', body: fd })
         .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
         .then(function (res) {
-          if (res.ok) { order.importState = 'done'; done++; }
-          else { order.importState = 'error'; order.importError = res.data.error || '未知錯誤'; failed++; }
+          if (res.ok) {
+            order.importState = 'done';
+            done++;
+            // 客人備註是獨立於訂單之外的資源，訂單存成功後順便存一次；空字串
+            // 後端會直接刪掉那筆紀錄。失敗了不影響訂單已經存成功，安靜失敗就好。
+            var noteKey = orderCustomerKey(order);
+            if (noteKey) {
+              var noteVal = (order.customerNoteOverride !== undefined ? order.customerNoteOverride : (state.customerNotesByKey[noteKey] || '')).trim();
+              fetch('/api/customer-notes/' + encodeURIComponent(noteKey), {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ note: noteVal })
+              }).then(function () {
+                if (noteVal) state.customerNotesByKey[noteKey] = noteVal; else delete state.customerNotesByKey[noteKey];
+              }).catch(function () {});
+            }
+          } else {
+            order.importState = 'error'; order.importError = res.data.error || '未知錯誤'; failed++;
+          }
           next(i + 1);
         })
         .catch(function (err) {

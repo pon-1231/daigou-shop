@@ -10,6 +10,7 @@ const stockRouter = require('./src/routes/stock');
 const uploadsRouter = require('./src/routes/uploads');
 const exportRouter = require('./src/routes/exportExcel');
 const importFeebeeRouter = require('./src/routes/importFeebee');
+const customerNotesRouter = require('./src/routes/customerNotes');
 
 const app = express();
 const PORT = process.env.PORT || 3100;
@@ -60,6 +61,7 @@ app.use('/api/stock', stockRouter);
 app.use('/api/uploads', uploadsRouter);
 app.use('/api/export', exportRouter);
 app.use('/api/import', importFeebeeRouter);
+app.use('/api/customer-notes', customerNotesRouter);
 
 app.use(express.static(path.join(__dirname, 'public')));
 
