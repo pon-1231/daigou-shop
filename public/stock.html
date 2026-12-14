@@ -25,7 +25,11 @@
   }
   .alert-row .ar-name { font-weight: 600; font-size: 14px; }
   .alert-row .ar-spec { font-size: 12.5px; color: var(--ink-soft); }
-  .alert-row .ar-left { margin-left: auto; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700; color: var(--bad); white-space: nowrap; }
+  .alert-row .ar-left {
+    margin-left: auto; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700;
+    color: var(--bad); white-space: nowrap; background: none; border: none; cursor: pointer; padding: 0;
+    text-decoration: underline; text-underline-offset: 2px;
+  }
   .ok-panel {
     border: 1px solid var(--good);
     background: var(--good-soft);
@@ -363,8 +367,8 @@
               (it.item_no != null ? '<span class="sr-no">' + it.item_no + '</span>' : '') +
               '<span class="ar-name">' + escapeHtml(it.name || '未命名商品') + '</span>' +
               (spec ? '<span class="ar-spec">' + escapeHtml(spec) + '</span>' : '') +
-              '<span class="ar-left">' + (it.stock <= 0 ? '已售完' : '只剩 ' + it.stock + ' 個') +
-                '<span class="sr-unit">（門檻 ' + it.threshold + '）</span></span>' +
+              '<button type="button" class="ar-left" data-hist="' + it.id + '" title="看庫存紀錄">' + (it.stock <= 0 ? '已售完' : '只剩 ' + it.stock + ' 個') +
+                '<span class="sr-unit">（門檻 ' + it.threshold + '）</span></button>' +
               '<button type="button" class="btn small primary" data-restock="' + it.id + '">+進貨</button>' +
             '</div>';
           }).join('') +
