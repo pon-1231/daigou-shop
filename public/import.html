@@ -595,7 +595,23 @@
     } else {
       it.resolved = true;
       var optItemNo = opt.getAttribute('data-itemno');
-      it.resolution = { source: 'matched', priced_item_id: opt.value, id: opt.value, name: opt.getAttribute('data-name'), color: opt.getAttribute('data-color'), cost: Number(opt.getAttribute('data-cost')), price: Number(opt.getAttribute('data-price')), photoUrl: opt.getAttribute('data-photo') || null, sortGroup: opt.getAttribute('data-sortgroup') || null, itemNo: optItemNo ? Number(optItemNo) : null };
+      var optPrice = Number(opt.getAttribute('data-price'));
+      // 自己手動選的商品，售價不一定跟賣貨便這筆原始單價一樣（例如賣場調過價，
+      // 或選到的規格剛好不同價）——不管是系統自動比對還是使用者自己選，只要
+      // 商品庫價格跟賣貨便單價對不起來，都要用同一套邏輯處理：售價以賣貨便
+      // 實際收的錢為準，但留下紅字提示讓使用者知道跟商品庫現在的價格不一樣。
+      var optMismatch = Math.abs(optPrice - (Number(it.unitPrice) || 0)) > 0.01;
+      it.resolution = {
+        source: 'matched', priced_item_id: opt.value, id: opt.value,
+        name: opt.getAttribute('data-name'), color: opt.getAttribute('data-color'),
+        cost: Number(opt.getAttribute('data-cost')),
+        price: optMismatch ? (Number(it.unitPrice) || 0) : optPrice,
+        photoUrl: opt.getAttribute('data-photo') || null,
+        sortGroup: opt.getAttribute('data-sortgroup') || null,
+        itemNo: optItemNo ? Number(optItemNo) : null,
+        priceMismatch: optMismatch,
+        catalogPrice: optMismatch ? optPrice : null
+      };
       it.editing = false; // 選定商品後收合回鎖定顯示，避免後面不小心又點到選單
     }
     renderNewOrders();
@@ -1140,15 +1156,23 @@
 
   function confirmPickerSelection(product, size) {
     var color = [size, product.color].filter(Boolean).join('・');
+    var catalogPrice = Number(product.final_price) || 0;
+    // itemIdx 是 null 代表「+新增商品」，根本沒有對應的賣貨便原始明細可以比對；
+    // 只有編輯既有那一行（補選規格）時才需要跟原始 unitPrice 核對金額對不對得起來。
+    var orderIdx = state.picker.orderIdx, itemIdx = state.picker.itemIdx;
+    var origUnitPrice = (itemIdx != null && state.newOrders[orderIdx]) ? Number(state.newOrders[orderIdx].items[itemIdx].unitPrice) : null;
+    var mismatch = origUnitPrice != null && Math.abs(catalogPrice - origUnitPrice) > 0.01;
     applyPickerResult({
       source: 'matched',
       priced_item_id: product.id, id: product.id,
       name: product.name, color: color,
       cost: Number(product.actual_cost) || 0,
-      price: Number(product.final_price) || 0,
+      price: mismatch ? origUnitPrice : catalogPrice,
       photoUrl: product.photo_url || null,
       sortGroup: product.sort_group || null,
-      itemNo: product.item_no != null ? product.item_no : null
+      itemNo: product.item_no != null ? product.item_no : null,
+      priceMismatch: mismatch,
+      catalogPrice: mismatch ? catalogPrice : null
     });
   }
 

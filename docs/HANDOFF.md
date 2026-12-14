@@ -326,3 +326,19 @@ DDL、資料稽核、搬家全部不需要使用者進 Supabase 網頁貼 SQL。
 - **`records.html`**：新增訂單表單裡客人名稱欄位下面多一個「客人特殊備註」欄位。`customerName` 打字時（`updateRepeatHint()`）偵測到客人身分（`customerKey`）換了才重新帶入這個客人既有的備註，不是每個字都重載（不然使用者正在打備註會被蓋掉）。「回購第N次」提示列旁邊也會接著顯示備註內容（`🔁 本次為回購第 1 次　⚠ 不噴香氛`）。**備註不是獨立存檔**，是訂單送出（新增或編輯）成功後順便打一次 `PUT /api/customer-notes/:key`，失敗也不影響訂單本身已經存成功（安靜失敗，不特別跳錯誤）。既有的訂單列表卡片也補了一行 `.oc-customer-note`（紅底顯眼，位置在卡片最上面、比訂單自己的備註更顯眼），瀏覽歷史訂單時也看得到這個客人的備註。
 - **`import.html`**：每張訂單卡片頭部新增一個可編輯的「客人特殊備註」欄位（`customerNoteHtml()`），身分依據是 `handleOverride || feedbackHandle || customerMasked`（跟送出匯入時組 `customerName` 用的是同一條 fallback 鏈，新增了對應的 `orderCustomerKey(o)` 輔助函式）。解析完成後除了原本就有的 `/api/stock`，多串一次 `/api/customer-notes` 抓全部備註存進 `state.customerNotesByKey`。確認匯入、每筆訂單存檔成功後，比照 `records.html` 的做法，順便存一次這個客人的備註。欄位有內容時邊框變紅、字變紅粗體（`.has-note` class），跟 `records.html` 的視覺語言一致。
 - 已用真實資料庫完整測試：`records.html` 新增訂單 → 填客人名稱+備註 → 送出 → 確認 `customer_notes` 表正確存了一筆；重新整理頁面、再打一次同一個客人名稱 → 「回購第1次」跟備註都正確自動跳出來、備註欄位也正確預填；既有訂單列表卡片上也正確顯示紅底備註。`import.html` 用模擬訂單資料（真實的 `/api/customer-notes` fetch 沒有 mock）驗證解析完成後正確抓到剛剛存的備註、欄位正確預填+套用 `.has-note` 樣式。測試訂單跟測試備註事後都刪乾淨。
+
+## 26. `stock.html` 低庫存提示列的文字也能點開庫存紀錄（2026-12-13 加的）
+
+**使用者回報頁面最上面「追蹤中的庫存」警示列裡「已售完」「只剩N個」的文字沒辦法點，下面主清單同一個商品反而點得開，要往下翻找同一個商品才能看紀錄，麻煩。**
+
+- `renderAlert()` 把原本的 `<span class="ar-left">` 換成 `<button type="button" class="ar-left" data-hist="...">`，沿用主清單那邊既有的 `data-hist` 委派點擊邏輯，不用另外寫一套開窗邏輯。
+- `.ar-left` 補上 `background:none; border:none; cursor:pointer; padding:0; text-decoration:underline` 蓋掉瀏覽器預設的 button 樣式，視覺上維持原本紅字加粗的樣子，只是多了底線暗示可以點。
+
+## 27. `import.html` 手動選商品時也要跳出金額不符警告（2026-12-14 加的）
+
+**使用者要求：「另外如果商品是自己選擇 導致訂單實際價格跟匯入金額不一樣 這個也要跳出顯示」——`.oi-price-warn` 這個紅字警告原本只有後端 `importFeebee.js` 的 `buildCandidateMatch()` 自動比對時（編號+顏色對得上但單價對不上）才會設定 `priceMismatch`/`catalogPrice`，使用者自己手動選商品（候選下拉選單、或開選圖面板挑圖）時完全沒有這個檢查，商品庫價格跟賣貨便原始單價不一樣也不會有任何提示。**
+
+- **候選下拉選單路徑**（`handleCandidateSelect`）：選到 `source: 'matched'` 的選項時，多比一次 `opt.getAttribute('data-price')`（商品庫現在的售價）跟 `it.unitPrice`（賣貨便這筆原始單價）差距是否超過 0.01。對不上時 `resolution.price` 強制用 `it.unitPrice`（金額以賣貨便實際收的錢為準，不能悄悄被改掉），同時設 `priceMismatch: true, catalogPrice: <商品庫價格>`。
+- **選圖面板路徑**（`confirmPickerSelection`）：同樣邏輯，但「新增商品」（`state.picker.itemIdx === null`，例如補加贈品/飛機盒）跟「補選規格」（`itemIdx` 是既有那一行的 index）要分開處理——新增的商品根本沒有對應的賣貨便原始明細可以比對，`origUnitPrice` 給 `null` 直接跳過檢查；只有補選規格、確實有 `state.newOrders[orderIdx].items[itemIdx].unitPrice` 可以比對時才檢查。
+- **沒有改任何顯示邏輯**：`itemCardHtml()` 裡 `.oi-price-warn` 的渲染判斷本來就是讀 `it.resolution.priceMismatch`/`catalogPrice`，不管這兩個欄位是後端自動比對設的、還是這次新增的兩條手動選擇路徑設的，顯示效果一模一樣，完全沿用既有的後端比對慣例（見第 12 節）。
+- 已用模擬資料驗證三種情境：候選下拉選單選到價格不符的選項（`unitPrice=100` vs 商品庫 `150`）→ `resolution.price` 正確鎖在 100、`priceMismatch:true`、`.oi-price-warn` 正確顯示「商品庫目前售價 NT$150，此筆以賣貨便價格 NT$100 匯入」；選圖面板補選規格（`unitPrice=80` vs `120`）→ 結果一致；選圖面板新增全新商品（`itemIdx===null`）→ 正確不觸發比對、`priceMismatch:false`。全程只操作記憶體裡的模擬訂單物件，沒有寫入任何真實資料庫紀錄，不需要清理。
