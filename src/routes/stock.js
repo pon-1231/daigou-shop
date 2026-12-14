@@ -33,16 +33,22 @@ async function sumStockByItem(trackedItems, allItemsById) {
 
   const allMemberIds = Array.from(new Set(Object.values(groupToMemberIds).flatMap(function (s) { return Array.from(s); })));
 
-  const { data, error } = await supabase
-    .from('stock_movements')
-    .select('priced_item_id, delta')
-    .in('priced_item_id', allMemberIds);
-  if (error) throw error;
-
+  // Supabase/PostgREST 單次查詢預設上限 1000 筆，訂單一多 stock_movements 很容易超過，
+  // 不分頁就會悄悄漏掉算不到的那幾百筆，算出來的庫存數字會比實際偏高且查不出原因。
   const sumByItemId = {};
-  data.forEach(function (m) {
-    sumByItemId[m.priced_item_id] = (sumByItemId[m.priced_item_id] || 0) + Number(m.delta || 0);
-  });
+  const PAGE_SIZE = 1000;
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from('stock_movements')
+      .select('priced_item_id, delta')
+      .in('priced_item_id', allMemberIds)
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    data.forEach(function (m) {
+      sumByItemId[m.priced_item_id] = (sumByItemId[m.priced_item_id] || 0) + Number(m.delta || 0);
+    });
+    if (data.length < PAGE_SIZE) break;
+  }
 
   Object.keys(groupToMemberIds).forEach(function (key) {
     const memberIds = Array.from(groupToMemberIds[key]);
