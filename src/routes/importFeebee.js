@@ -3,6 +3,7 @@ const multer = require('multer');
 const ExcelJS = require('exceljs');
 const router = express.Router();
 const supabase = require('../supabaseClient');
+const { fetchAllRows } = require('../fetchAllRows');
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -347,11 +348,14 @@ router.post('/feebee/parse', (req, res) => {
 
       const grouped = groupIntoOrders(rawRows);
 
-      const { data: existingOrders, error: ordersErr } = await supabase
-        .from('orders')
-        .select('customer_name, order_items(sold_price)')
-        .is('deleted_at', null);
-      if (ordersErr) throw ordersErr;
+      // 這份清單要用來判斷「哪些訂單編號已經key過」——撈不全就會漏判，把已經
+      // 匯入過的訂單當成新的重複匯入，所以一定要分頁撈完整份，不能信任單次查詢。
+      const existingOrders = await fetchAllRows(function () {
+        return supabase
+          .from('orders')
+          .select('customer_name, order_items(sold_price)')
+          .is('deleted_at', null);
+      });
       const existingOrderNos = new Set();
       // 賣貨便「訂單合併」：客人分兩次下單(A、B)，賣貨便後台會多生一筆合併訂單(C)，
       // A、B 不會被刪除，匯出檔裡三筆都還在。用「同一個帳號 + 金額加總剛好對得上
@@ -376,11 +380,12 @@ router.post('/feebee/parse', (req, res) => {
         (existingByHandle[handle] = existingByHandle[handle] || []).push({ orderNo: m[0], total: total });
       });
 
-      const { data: priced, error: pricedErr } = await supabase
-        .from('priced_items')
-        .select('id, name, sort_group, item_no, color, sizes, spec1_name, spec1_value, spec2_name, spec2_value, actual_cost, final_price, photo_url, stock_group_id, created_at')
-        .is('deleted_at', null);
-      if (pricedErr) throw pricedErr;
+      const priced = await fetchAllRows(function () {
+        return supabase
+          .from('priced_items')
+          .select('id, name, sort_group, item_no, color, sizes, spec1_name, spec1_value, spec2_name, spec2_value, actual_cost, final_price, photo_url, stock_group_id, created_at')
+          .is('deleted_at', null);
+      });
       const priceIndex = {};
       const nameIndex = {};
       (priced || []).forEach((p) => {

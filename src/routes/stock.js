@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const supabase = require('../supabaseClient');
+const { fetchAllRows } = require('../fetchAllRows');
 
 // 低於這個數量就算「庫存不足」，商品沒有自己設門檻時用這個。
 const DEFAULT_LOW_STOCK_THRESHOLD = 5;
@@ -33,22 +34,13 @@ async function sumStockByItem(trackedItems, allItemsById) {
 
   const allMemberIds = Array.from(new Set(Object.values(groupToMemberIds).flatMap(function (s) { return Array.from(s); })));
 
-  // Supabase/PostgREST 單次查詢預設上限 1000 筆，訂單一多 stock_movements 很容易超過，
-  // 不分頁就會悄悄漏掉算不到的那幾百筆，算出來的庫存數字會比實際偏高且查不出原因。
+  const movements = await fetchAllRows(function () {
+    return supabase.from('stock_movements').select('priced_item_id, delta').in('priced_item_id', allMemberIds);
+  });
   const sumByItemId = {};
-  const PAGE_SIZE = 1000;
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const { data, error } = await supabase
-      .from('stock_movements')
-      .select('priced_item_id, delta')
-      .in('priced_item_id', allMemberIds)
-      .range(from, from + PAGE_SIZE - 1);
-    if (error) throw error;
-    data.forEach(function (m) {
-      sumByItemId[m.priced_item_id] = (sumByItemId[m.priced_item_id] || 0) + Number(m.delta || 0);
-    });
-    if (data.length < PAGE_SIZE) break;
-  }
+  movements.forEach(function (m) {
+    sumByItemId[m.priced_item_id] = (sumByItemId[m.priced_item_id] || 0) + Number(m.delta || 0);
+  });
 
   Object.keys(groupToMemberIds).forEach(function (key) {
     const memberIds = Array.from(groupToMemberIds[key]);
@@ -71,11 +63,17 @@ function thresholdOf(item) {
 router.get('/', async (req, res) => {
   if (!supabase) return res.status(500).json({ error: 'Supabase 尚未設定' });
 
-  const { data: items, error } = await supabase
-    .from('priced_items')
-    .select('id, name, photo_url, sort_group, item_no, spec1_name, spec1_value, spec2_name, spec2_value, color, sizes, final_price, track_stock, low_stock_threshold, stock_group_id, stock_unit_size')
-    .is('deleted_at', null);
-  if (error) return res.status(500).json({ error: error.message });
+  let items;
+  try {
+    items = await fetchAllRows(function () {
+      return supabase
+        .from('priced_items')
+        .select('id, name, photo_url, sort_group, item_no, spec1_name, spec1_value, spec2_name, spec2_value, color, sizes, final_price, track_stock, low_stock_threshold, stock_group_id, stock_unit_size')
+        .is('deleted_at', null);
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
 
   try {
     const allItemsById = {};

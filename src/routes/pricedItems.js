@@ -1,27 +1,38 @@
 const express = require('express');
 const router = express.Router();
 const supabase = require('../supabaseClient');
+const { fetchAllRows } = require('../fetchAllRows');
 
 router.get('/', async (req, res) => {
   if (!supabase) return res.status(500).json({ error: 'Supabase 尚未設定' });
-  const { data, error } = await supabase
-    .from('priced_items')
-    .select('*')
-    .is('deleted_at', null)
-    .order('created_at', { ascending: false });
-  if (error) return res.status(500).json({ error: error.message });
-  res.json(data);
+  try {
+    const data = await fetchAllRows(function () {
+      return supabase
+        .from('priced_items')
+        .select('*')
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false });
+    });
+    res.json(data);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
 });
 
 router.get('/trash', async (req, res) => {
   if (!supabase) return res.status(500).json({ error: 'Supabase 尚未設定' });
-  const { data, error } = await supabase
-    .from('priced_items')
-    .select('*')
-    .not('deleted_at', 'is', null)
-    .order('deleted_at', { ascending: false });
-  if (error) return res.status(500).json({ error: error.message });
-  res.json(data);
+  try {
+    const data = await fetchAllRows(function () {
+      return supabase
+        .from('priced_items')
+        .select('*')
+        .not('deleted_at', 'is', null)
+        .order('deleted_at', { ascending: false });
+    });
+    res.json(data);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
 });
 
 function buildRow(body) {

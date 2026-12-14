@@ -2,20 +2,20 @@ const express = require('express');
 const ExcelJS = require('exceljs');
 const router = express.Router();
 const supabase = require('../supabaseClient');
+const { fetchAllRows } = require('../fetchAllRows');
 
 router.get('/excel', async (req, res) => {
   if (!supabase) return res.status(500).json({ error: 'Supabase 尚未設定' });
 
   try {
-    const [pricedResult, ordersResult] = await Promise.all([
-      supabase.from('priced_items').select('*').order('created_at', { ascending: false }),
-      supabase.from('orders').select('*, order_items(*)').order('sold_at', { ascending: false })
+    const [priced, orders] = await Promise.all([
+      fetchAllRows(function () {
+        return supabase.from('priced_items').select('*').order('created_at', { ascending: false });
+      }),
+      fetchAllRows(function () {
+        return supabase.from('orders').select('*, order_items(*)').order('sold_at', { ascending: false });
+      })
     ]);
-    if (pricedResult.error) throw pricedResult.error;
-    if (ordersResult.error) throw ordersResult.error;
-
-    const priced = pricedResult.data || [];
-    const orders = ordersResult.data || [];
 
     // 攤平成「一列 = 一筆訂單商品」，方便在 Excel 裡篩選/加總
     const sales = [];
