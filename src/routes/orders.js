@@ -233,7 +233,8 @@ router.post('/', (req, res) => {
       const { data: savedItems, error: itemsErr } = await supabase.from('order_items').insert(itemRows).select();
       if (itemsErr) throw itemsErr;
 
-      await syncOrderStock(order.id, savedItems);
+      // 已取消的訂單不該占用庫存，跟軟刪除是同一套邏輯（見 DELETE /:id 的註解）。
+      await syncOrderStock(order.id, orderRow.order_status === '已取消' ? [] : savedItems);
 
       order.order_items = savedItems;
       res.status(201).json(order);
@@ -302,7 +303,8 @@ router.put('/:id', (req, res) => {
       const { data: savedItems, error: itemsErr } = await supabase.from('order_items').insert(itemRows).select();
       if (itemsErr) throw itemsErr;
 
-      await syncOrderStock(req.params.id, savedItems);
+      // 已取消的訂單不該占用庫存，跟軟刪除是同一套邏輯（見 DELETE /:id 的註解）。
+      await syncOrderStock(req.params.id, newStatus === '已取消' ? [] : savedItems);
       await preserveReceivedStatus(oldItems || [], savedItems);
 
       const { data: finalItems } = await supabase.from('order_items').select('*').eq('order_id', req.params.id);
@@ -334,6 +336,16 @@ router.patch('/:id', async (req, res) => {
 
   await recordHistory(req.params.id);
 
+  // 狀態有變的話，要先知道「改之前」是什麼狀態，才能判斷這次更新是不是跨過
+  // 已取消的邊界——已取消的訂單不該占用庫存，跟軟刪除是同一套邏輯（見 DELETE
+  // /:id 的註解）。只有「變成已取消」或「從已取消復原」才需要重算庫存，其他
+  // 狀態互轉（待處理→已下貨之類）不動庫存紀錄，不然每次換狀態時間戳都會被洗掉。
+  var prevStatus = null;
+  if (update.order_status !== undefined) {
+    var existing = await supabase.from('orders').select('order_status').eq('id', req.params.id).maybeSingle();
+    prevStatus = existing.data ? existing.data.order_status : null;
+  }
+
   const { data, error } = await supabase
     .from('orders')
     .update(update)
@@ -341,6 +353,19 @@ router.patch('/:id', async (req, res) => {
     .select('*, order_items(*)')
     .single();
   if (error) return res.status(500).json({ error: error.message });
+
+  if (update.order_status !== undefined) {
+    var wasCancelled = prevStatus === '已取消';
+    var isCancelled = update.order_status === '已取消';
+    if (wasCancelled !== isCancelled) {
+      try {
+        await syncOrderStock(req.params.id, isCancelled ? [] : (data.order_items || []));
+      } catch (err) {
+        return res.status(500).json({ error: '狀態已更新，但庫存回補/扣帳失敗：' + err.message });
+      }
+    }
+  }
+
   res.json(data);
 });
 
@@ -374,8 +399,9 @@ router.post('/:id/restore', async (req, res) => {
   if (error) return res.status(500).json({ error: error.message });
 
   // 還原回來就要重新扣掉（軟刪除時 order_items 沒有被刪，直接照它重算）。
+  // 但如果還原回來的訂單本身狀態是已取消，一樣不該占用庫存。
   try {
-    await syncOrderStock(req.params.id, data.order_items || []);
+    await syncOrderStock(req.params.id, data.order_status === '已取消' ? [] : (data.order_items || []));
   } catch (err) {
     return res.status(500).json({ error: '訂單已還原，但庫存重新扣帳失敗：' + err.message });
   }
