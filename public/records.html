@@ -39,6 +39,19 @@
   }
   .select-all-label input { width: auto; cursor: pointer; }
 
+  /* ---------- Amount filter ---------- */
+  .amount-filter-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -8px 0 12px; }
+  .amount-filter-row .afr-label { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+  .amt-chip {
+    font-size: 12px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line-strong);
+    background: var(--bg-elevated); color: var(--ink-soft); cursor: pointer; font-family: var(--font-mono);
+  }
+  .amt-chip.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .amount-filter-row select { font-size: 12.5px; padding: 5px 9px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--bg-elevated); }
+  .amount-filter-row input[type="number"] { font-size: 12.5px; padding: 5px 9px; width: 85px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); }
+  .amount-filter-row .afr-sep { font-size: 12.5px; color: var(--ink-soft); }
+  #amountClear { font-family: var(--font-mono); font-size: 11.5px; color: var(--accent); background: none; border: none; cursor: pointer; padding: 0; text-decoration: underline; }
+
   .field-error { color: var(--bad); font-size: 12.5px; margin-top: 6px; display: none; }
   .field-error.show { display: block; }
   .required-mark { color: var(--bad); margin-left: 2px; font-weight: 700; }
@@ -544,6 +557,23 @@
         <label class="select-all-label"><input type="checkbox" id="selectAllOrders"> 全選</label>
         <input type="text" id="searchRecords" placeholder="搜尋客人或商品…">
       </div>
+      <div class="amount-filter-row" id="amountFilterRow">
+        <span class="afr-label">金額篩選</span>
+        <button type="button" class="amt-chip" data-op="lt" data-v1="1000">&lt; NT$1000</button>
+        <button type="button" class="amt-chip" data-op="gte" data-v1="1000">≥ NT$1000</button>
+        <select id="amountOp">
+          <option value="">自訂…</option>
+          <option value="gt">大於</option>
+          <option value="gte">大於等於</option>
+          <option value="lt">小於</option>
+          <option value="lte">小於等於</option>
+          <option value="between">介於</option>
+        </select>
+        <input type="number" id="amountValue1" placeholder="金額" style="display:none;">
+        <span class="afr-sep" id="amountBetweenSep" style="display:none;">～</span>
+        <input type="number" id="amountValue2" placeholder="金額" style="display:none;">
+        <button type="button" id="amountClear" style="display:none;">✕ 清除金額篩選</button>
+      </div>
       <p class="filter-note" id="filterNote" style="display:none;">
         <span class="fn-label"></span>
         <button type="button" id="clearFilter">✕ 清除篩選</button>
@@ -600,6 +630,9 @@
   var currentListIds = []; // 目前畫面上列出來的訂單 id，給「全選」用，依篩選/搜尋結果會變動
   var ORDER_STATUSES = ['待處理', '已下貨', '已出貨', '已完成', '已取消'];
   var activeStatusFilter = null; // status string | '__overdue__' | null
+  // 金額篩選：op 是 ''(不篩)/'gt'/'gte'/'lt'/'lte'/'between'，v1/v2 是比較用的金額門檻，
+  // between 才會用到 v2。跟快速篩選 chip 共用同一份 state，chip 只是幫忙把這三個值填好。
+  var amountFilter = { op: '', v1: null, v2: null };
   var editingId = null;
   var currentPhotoUrl = null;
   // 編輯既有訂單時，/api/stock 查到的庫存數字已經扣過這張訂單自己原本佔用的量，
@@ -1532,6 +1565,24 @@
     return itemsTotal - (Number(o.discount_amount) || 0);
   }
 
+  // 篩的是「售價總額」(orderSoldTotal，已經扣掉折價)，跟訂單卡片上顯示的「售價」
+  // 是同一個數字，使用者篩「金額>500」看到的才會跟畫面上的數字對得起來。
+  function matchesAmountFilter(o) {
+    if (!amountFilter.op) return true;
+    var total = orderSoldTotal(o);
+    if (amountFilter.v1 == null) return true; // 選了比較方式但還沒填數字，先不篩
+    switch (amountFilter.op) {
+      case 'gt': return total > amountFilter.v1;
+      case 'gte': return total >= amountFilter.v1;
+      case 'lt': return total < amountFilter.v1;
+      case 'lte': return total <= amountFilter.v1;
+      case 'between':
+        if (amountFilter.v2 == null) return total >= amountFilter.v1;
+        return total >= amountFilter.v1 && total <= amountFilter.v2;
+      default: return true;
+    }
+  }
+
   function getBaseFiltered() {
     var range = computeDateRange($('periodSelect').value);
     var searchText = ($('searchRecords').value || '').trim().toLowerCase();
@@ -1542,6 +1593,7 @@
         var matchItem = (o.order_items || []).some(function (it) { return (it.item_name || '').toLowerCase().indexOf(searchText) !== -1; });
         if (!matchCustomer && !matchItem) return false;
       }
+      if (!matchesAmountFilter(o)) return false;
       return true;
     });
   }
@@ -1553,6 +1605,57 @@
   $('customRangeStart').addEventListener('change', renderAll);
   $('customRangeEnd').addEventListener('change', renderAll);
   $('searchRecords').addEventListener('input', renderAll);
+
+  /* ---------- Amount filter ---------- */
+  function syncAmountControls() {
+    $('amountOp').value = amountFilter.op;
+    $('amountValue1').value = amountFilter.v1 == null ? '' : amountFilter.v1;
+    $('amountValue2').value = amountFilter.v2 == null ? '' : amountFilter.v2;
+    $('amountValue1').style.display = amountFilter.op ? '' : 'none';
+    var isBetween = amountFilter.op === 'between';
+    $('amountBetweenSep').style.display = isBetween ? '' : 'none';
+    $('amountValue2').style.display = isBetween ? '' : 'none';
+    $('amountClear').style.display = amountFilter.op ? '' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('.amt-chip'), function (chip) {
+      var isActive = amountFilter.op === chip.dataset.op
+        && amountFilter.v1 === Number(chip.dataset.v1)
+        && (chip.dataset.v2 ? amountFilter.v2 === Number(chip.dataset.v2) : amountFilter.v2 == null);
+      chip.classList.toggle('active', isActive);
+    });
+  }
+
+  $('amountFilterRow').addEventListener('click', function (e) {
+    var chip = e.target.closest('.amt-chip');
+    if (!chip) return;
+    amountFilter = {
+      op: chip.dataset.op,
+      v1: Number(chip.dataset.v1),
+      v2: chip.dataset.v2 ? Number(chip.dataset.v2) : null
+    };
+    syncAmountControls();
+    renderAll();
+  });
+  $('amountOp').addEventListener('change', function () {
+    amountFilter.op = this.value;
+    if (!this.value) { amountFilter.v1 = null; amountFilter.v2 = null; }
+    syncAmountControls();
+    renderAll();
+  });
+  $('amountValue1').addEventListener('input', function () {
+    amountFilter.v1 = this.value === '' ? null : Number(this.value);
+    syncAmountControls();
+    renderAll();
+  });
+  $('amountValue2').addEventListener('input', function () {
+    amountFilter.v2 = this.value === '' ? null : Number(this.value);
+    syncAmountControls();
+    renderAll();
+  });
+  $('amountClear').addEventListener('click', function () {
+    amountFilter = { op: '', v1: null, v2: null };
+    syncAmountControls();
+    renderAll();
+  });
 
   /* ---------- Stats / breakdown / status overview ---------- */
 
