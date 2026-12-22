@@ -363,3 +363,12 @@ DDL、資料稽核、搬家全部不需要使用者進 Supabase 網頁貼 SQL。
   - `src/routes/importFeebee.js`：`POST /feebee/parse` 裡撈「全部既有訂單」判斷哪些訂單編號已經key過的那段（**風險最高**——撈不全會把已匯入的訂單誤判成新的，導致重複匯入），以及撈「全部商品」建立比對索引的那段。
   - `src/routes/exportExcel.js`：`GET /excel` 撈全部商品+全部訂單的那段。
 - 已重啟伺服器、用真實資料驗證：`/api/stock`、`/api/priced-items` 都正確回傳全部 866 筆商品（撈之前筆數還沒超過 1000，這次改動是預防性的，不是修正現在就看得到的症狀）；`/api/export/excel` 正常回傳 xlsx 檔案（217KB）；`import.html` 頁面正常載入、console 沒有錯誤。第 28 節修的那個「鉤織花邊圍兜（綠）」庫存數字也確認還是對的（0）。
+
+## 30. `records.html` 訂單卡片拿掉「運費」顯示（2026-12-22 加的）
+
+**使用者截圖回報，訂單卡片下方「成本/售價/運費/淨利」那排裡的「運費」不需要顯示了。**
+
+- `shipping_fee` 這個欄位本來就只是單純顯示用、沒有參與 `orderProfit()`/`orderSoldTotal()` 的淨利計算（翻 `o.order_items` 加總，完全不碰 `shipping_fee`），拿掉顯示不影響任何既有的淨利/總額數字。
+- 只拿掉 `oc-totals` 那一行裡 `(o.shipping_fee ? '<span>運費 NT$' + fmt(o.shipping_fee) + '</span>' : '') +` 這段，`shipping_fee` 欄位本身、資料庫裡的值都沒有動，只是「這個頁面的訂單卡片不顯示」而已。
+- 範圍故意只限 `records.html` 的訂單卡片——使用者截圖指的是「訂單記錄這邊」，首頁「訂單狀態總覽」那排金額加總（line ~1641，`orderSoldTotal(o) + shipping_fee`）沒有改，`import.html` 的審核卡片也沒有動，這兩處都還是會用到 `shipping_fee`。
+- 已用真實資料驗證：原本顯示「運費 NT$38」的那張訂單（`akabayu.0414/CM2612178499468`，成本226/售價275/淨利49）現在正確只顯示「成本/售價/淨利」三項，數字都沒變；頁面上其他還留著「運費」字樣的地方都是備註/折價理由裡本來就有的自由文字，不是這個欄位。
